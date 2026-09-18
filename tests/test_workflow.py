@@ -216,3 +216,16 @@ def test_guardrails_flag_diagnostic_language_and_invented_placeholders():
                             {"[PATIENT_NAME]"})
     assert any(f.startswith("diagnostic_language") for f in flags)
     assert any("unknown_placeholders" in f for f in flags)
+
+
+def test_stale_embeddings_are_reindexed(client, db):
+    from app.models import DocumentChunk
+    from app.rag.store import reindex_stale_chunks
+
+    chunk = db.query(DocumentChunk).first()
+    chunk.embedding_model, chunk.embedding = "some-old-model", [0.0]
+    db.commit()
+    assert reindex_stale_chunks(db) == 1
+    db.refresh(chunk)
+    assert chunk.embedding_model == "hashing-512" and len(chunk.embedding) == 512
+    assert reindex_stale_chunks(db) == 0

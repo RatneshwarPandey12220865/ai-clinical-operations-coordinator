@@ -8,6 +8,8 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.database import SessionLocal, init_db
+from app.rag.embeddings import get_embedder
+from app.rag.store import reindex_stale_chunks
 from app.routers import auth, documents, evaluations, integrations, ops, patients, tasks
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -23,6 +25,9 @@ async def lifespan(_: FastAPI):
         with SessionLocal() as db:
             if seed(db):
                 logging.getLogger(__name__).info("Seeded demo data")
+    with SessionLocal() as db:
+        if n := reindex_stale_chunks(db):
+            logging.getLogger(__name__).info("Re-embedded %d chunks with %s", n, get_embedder().name)
     yield
 
 

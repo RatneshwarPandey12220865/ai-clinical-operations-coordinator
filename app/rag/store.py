@@ -57,6 +57,21 @@ class LocalVectorStore:
         return scored[:top_k]
 
 
+def reindex_stale_chunks(db: Session, batch_size: int = 64) -> int:
+    """Re-embed chunks produced by a different model than the active embedder. Returns rows updated."""
+    embedder = get_embedder()
+    updated = 0
+    while True:
+        batch = (db.query(DocumentChunk).filter(DocumentChunk.embedding_model != embedder.name)
+                 .order_by(DocumentChunk.id).limit(batch_size).all())
+        if not batch:
+            return updated
+        for chunk, vector in zip(batch, embedder.embed([c.text for c in batch])):
+            chunk.embedding, chunk.embedding_model = vector, embedder.name
+        db.commit()
+        updated += len(batch)
+
+
 def ingest_document(db: Session, document: Document, raw_text: str) -> Document:
     """Mask PHI -> chunk -> embed -> index. Only masked text reaches the vector store."""
     settings = get_settings()
