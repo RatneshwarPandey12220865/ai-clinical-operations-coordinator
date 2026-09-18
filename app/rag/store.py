@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.models import Document, DocumentChunk, DocumentStatus, Patient
 from app.phi import PHIMasker
-from app.rag.embeddings import cosine, embed
+from app.rag.embeddings import cosine, get_embedder
 from app.rag.parser import chunk_text
 
 
@@ -31,23 +31,24 @@ class RetrievedChunk:
 class LocalVectorStore:
     def __init__(self, db: Session) -> None:
         self.db = db
-        self.dim = get_settings().embedding_dim
+        self.embedder = get_embedder()
 
     def add(self, document: Document, chunks: list[str]) -> None:
-        for i, text in enumerate(chunks):
+        for i, (text, vector) in enumerate(zip(chunks, self.embedder.embed(chunks))):
             self.db.add(DocumentChunk(
                 document_id=document.id, patient_id=document.patient_id,
                 department_id=document.department_id, chunk_index=i,
-                text=text, embedding=embed(text, self.dim),
+                text=text, embedding=vector, embedding_model=self.embedder.name,
             ))
 
     def search(self, query: str, department_id: int, patient_id: int | None = None,
                top_k: int = 4) -> list[RetrievedChunk]:
         # Access scope is applied as a hard pre-filter, never left to the LLM.
-        q = self.db.query(DocumentChunk).filter(DocumentChunk.department_id == department_id)
+        q = self.db.query(DocumentChunk).filter(DocumentChunk.department_id == department_id,
+                                                DocumentChunk.embedding_model == self.embedder.name)
         if patient_id is not None:
             q = q.filter(DocumentChunk.patient_id == patient_id)
-        qvec = embed(query, self.dim)
+        qvec = self.embedder.embed([query])[0]
         scored = [
             RetrievedChunk(c.id, c.document_id, c.chunk_index, c.text, cosine(qvec, c.embedding))
             for c in q.all()

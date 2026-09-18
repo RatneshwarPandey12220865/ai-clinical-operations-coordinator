@@ -151,6 +151,7 @@ class DocumentChunk(Base):
     chunk_index: Mapped[int] = mapped_column(Integer)
     text: Mapped[str] = mapped_column(Text)
     embedding: Mapped[list] = mapped_column(JSON)
+    embedding_model: Mapped[str] = mapped_column(String(128), default="hashing-512", index=True)
 
     document: Mapped[Document] = relationship(back_populates="chunks")
 

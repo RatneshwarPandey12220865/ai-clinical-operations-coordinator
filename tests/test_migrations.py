@@ -26,7 +26,7 @@ def test_upgrade_head_matches_models():
     run_migrations(url, engine)
     assert _diff(engine) == []
     with engine.connect() as conn:
-        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert conn.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
 
 
 def test_downgrade_to_base_and_back():
