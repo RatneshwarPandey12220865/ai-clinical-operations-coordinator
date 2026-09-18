@@ -160,12 +160,23 @@ class NLIJudge:
         n = len(premises)
         return [flat[i * n:(i + 1) * n] for i in range(len(hypotheses))]
 
+    @staticmethod
+    def _premises(context: str) -> list[str]:
+        """Sentence windows (1 and 2 sentences). Small NLI models lose entailment signal over long
+        premises, so claims are checked against sentence-level windows (as in SummaC)."""
+        sents = [s.strip() for s in _SENT_RE.split(context) if len(s.strip()) > 3]
+        return list(dict.fromkeys(sents + [f"{a} {b}" for a, b in zip(sents, sents[1:])])) or [context]
+
     def claim_support(self, claims: list[str], contexts: list[str]) -> list[bool]:
-        return [max(row, default=0.0) >= self.threshold for row in self._entailment(contexts, claims)]
+        premises = list(dict.fromkeys(p for ctx in contexts for p in self._premises(ctx)))
+        return [max(row, default=0.0) >= self.threshold for row in self._entailment(premises, claims)]
 
     def chunk_relevance(self, chunks: list[str], claims: list[str]) -> list[bool]:
-        matrix = self._entailment(chunks, claims)
-        return [any(row[j] >= self.threshold for row in matrix) for j in range(len(chunks))]
+        relevant = []
+        for chunk in chunks:
+            matrix = self._entailment(self._premises(chunk), claims)
+            relevant.append(any(p >= self.threshold for row in matrix for p in row))
+        return relevant
 
     def claim_relevance(self, claims: list[str], question: str, task_type: TaskType) -> list[bool]:
         return self._lexical.claim_relevance(claims, question, task_type)

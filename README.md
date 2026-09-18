@@ -20,7 +20,12 @@ Open http://localhost:8765. Demo data is seeded on first start. Every demo accou
 | `auditor` | Compliance auditor | All departments, masked data only |
 | `admin` | Administrator | Everything |
 
-API docs: http://localhost:8765/docs · Tests: `python -m pytest` · Reset the demo data: `python -m scripts.reset_demo`
+The first start downloads three Hugging Face models (~0.9 GB, see below). Run `python -m scripts.download_models`
+to fetch them ahead of time.
+
+API docs: http://localhost:8765/docs · Health and active models: http://localhost:8765/api/health ·
+Tests: `python -m pytest` (fast, offline) and `python -m pytest -m hf` (real models) ·
+Reset the demo data: `python -m scripts.reset_demo`
 
 **Demo flow:** sign in as `coord.rivera` → **Bottlenecks** → *Scan & queue*, or open a patient and run an AI task →
 sign out → sign in as `dr.patel` → **Review queue** → approve, edit or reject, and check the quality scores on the
@@ -80,7 +85,10 @@ Authorization & audit            Data / RAG                     AI workflows
 | Variable | Default | Notes |
 |---|---|---|
 | `DATABASE_URL` | `sqlite:///./clinops.db` | `postgresql+psycopg2://…` for production |
-| `LLM_PROVIDER` | `mock` | `anthropic` (set `ANTHROPIC_API_KEY`) or `ollama` (self-hosted, no data leaves your network) |
+| `LLM_PROVIDER` | `mock` | `anthropic` (set `ANTHROPIC_API_KEY`), `ollama` (self-hosted), or `huggingface` (HF Inference API with `HF_TOKEN`, or your own TGI server via `HF_BASE_URL`) |
+| `EMBEDDING_BACKEND` / `EMBEDDING_MODEL` | `sentence-transformers` / `all-MiniLM-L6-v2` | `hashing` needs no model |
+| `PHI_NER_MODEL` | `obi/deid_roberta_i2b2` | Empty disables the NER masking pass |
+| `NLI_MODEL` | `cross-encoder/nli-deberta-v3-xsmall` | `…-v3-base` gives better recall but is slower |
 | `FIELD_ENCRYPTION_KEY` | derived from `JWT_SECRET` | **Set a real Fernet key in production** |
 | `JWT_SECRET` | dev value | **Change in production** |
 | `TASK_EXECUTION` | `background` | `sync` runs tasks inline |
@@ -117,6 +125,22 @@ docker compose --profile local-llm up -d        # + Ollama; then: docker compose
 | `GET /api/evaluations/summary`, `GET /api/evaluations` | Quality scores per task type and stage |
 | `POST /api/evaluations/run` | Re-score tasks (e.g. after changing prompts) |
 | `GET /api/evaluations/dataset` | De-identified JSONL (question / answer / contexts / ground_truth) |
+
+## Hugging Face models
+
+All three models run locally on CPU, so no patient data leaves the machine. Each one falls back to the non-ML path,
+with a logged warning, if it can't be loaded. `/api/health` reports what's actually active.
+
+| Component | Model | What it does |
+|---|---|---|
+| RAG embeddings | [`sentence-transformers/all-MiniLM-L6-v2`](https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2) | Semantic retrieval: "Has the insurer approved the prior auth?" finds "pre-authorization is pending with the payer" with no shared words. Each chunk records its embedding model; switching models re-indexes automatically on startup (or run `python -m scripts.reindex_embeddings`). |
+| PHI de-identification | [`obi/deid_roberta_i2b2`](https://huggingface.co/obi/deid_roberta_i2b2) | A third masking pass, after known identifiers and regexes. It catches free-text names, relatives, hospitals, cities and dates such as "Tuesday", and leaves clinical terms alone. |
+| Quality judge | [`cross-encoder/nli-deberta-v3-xsmall`](https://huggingface.co/cross-encoder/nli-deberta-v3-xsmall) | Scores faithfulness and context metrics by entailment, so it rejects claims that contradict the context even when they reuse its wording. |
+
+An optional fourth piece is `LLM_PROVIDER=huggingface`. It calls `huggingface_hub.InferenceClient` with a JSON-schema
+`response_format` (grammar-constrained decoding). Point `HF_BASE_URL` at a self-hosted
+[Text Generation Inference](https://huggingface.co/docs/text-generation-inference) server to keep generation in
+your network. Prompts are always de-identified first.
 
 ## Database migrations (Alembic)
 
@@ -187,21 +211,27 @@ aggregated, under **Quality & feedback**.
 \* Available only after approval.
 
 The metric definitions follow RAGAS. The `ragas` package itself isn't a dependency: it pulls in LangChain and uses an
-external judge model by default. Two judges are built in instead:
-- **`heuristic`** (default): offline and deterministic, using lexical claim support. It's good for trend tracking
-  and regression checks. Its relevancy score is a coarse keyword proxy.
+external judge model by default. Three judges are built in instead (`EVAL_MODE`):
+- **`nli`** (default): the Hugging Face NLI cross-encoder decides whether the context entails each claim. It runs
+  locally.
+- **`heuristic`**: offline and deterministic, using lexical claim support. It's the fallback when the NLI model is
+  unavailable, and it's good for regression checks.
 - **`llm`**: the configured `LLM_PROVIDER` gives per-claim and per-chunk verdicts, which is RAGAS' own method. With
-  Ollama, no data leaves your network. If the judge fails, scoring falls back to the heuristic judge.
+  Ollama or a self-hosted TGI server, no data leaves your network. If the judge fails, scoring falls back to the
+  heuristic judge.
+
+Answer relevancy uses a lexical keyword proxy for both `nli` and `heuristic`, so treat it as coarse.
 
 All scoring runs on de-identified text. To use the actual `ragas` library, export the dataset
 (`/api/evaluations/dataset`, or the button in the UI). It's JSONL with `question`, `answer`, `contexts` and
 `ground_truth`, the column layout ragas expects.
 
 ## Production gaps (deliberately out of scope)
-- **Vector store:** `LocalVectorStore` keeps embeddings in the relational DB, and the embedder is a local hashing
-  model. Swap in pgvector or Qdrant and a real embedding model; both only need `add` and `search`.
+- **Vector store:** `LocalVectorStore` keeps embeddings in the relational DB and scans them in Python, which is
+  fine for thousands of chunks. For scale, swap in pgvector or Qdrant; both only need `add` and `search`.
 - **Queue:** tasks use FastAPI `BackgroundTasks`. Replace `workflows.dispatch` with Celery or RQ to scale out.
-- **PHI detection:** the regexes cover common patterns. Add an NER-based de-identifier (e.g. Presidio) for free text.
+- **PHI detection:** the regex and NER passes reduce risk but aren't a certified de-identification method. Validate
+  recall on your own documents before relying on them, and keep external LLM vendors under a BAA.
 - **Integrations:** the FHIR connector pulls on demand; FHIR Subscriptions (push) and SMART Backend Services auth
   are next. HL7 coverage is limited to the message types listed above.
 - **SSO/OIDC and audit log rotation/archival** are the natural next steps.

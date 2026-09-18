@@ -99,3 +99,18 @@ def test_nli_judge_scores_full_sample():
                              NLIJudge(NLI_MODEL))
     assert result.faithfulness == 0.5 and result.details["judge"] == "nli:nli-deberta-v3-xsmall"
     assert result.details["unsupported_claims"] == ["The patient requires urgent valve replacement surgery."]
+
+
+def test_nli_judge_supports_verbatim_claims_inside_long_chunks():
+    """Regression: whole 800-char chunks as premises made verbatim sentences look unsupported."""
+    from app.evaluation.ragas_metrics import NLIJudge
+
+    chunk = ("Admitted on [DATE_D1_1] with chest discomfort; discharged [DATE_D1_2] in stable condition. "
+             "Documented history includes hypertension and type 2 diabetes. Echocardiogram during admission was "
+             "reported by the cardiology team. Home medications were reconciled by pharmacy prior to discharge. "
+             "Follow-up: Cardiac catheterization scheduled. Pre-authorization request is pending with the payer. "
+             "Outstanding: BMP and INR must be drawn before the procedure. Procedure consent form not yet signed.")
+    claims = ["Documented history includes hypertension and type 2 diabetes.",
+              "Pre-authorization request is pending with the payer.",
+              "Procedure consent form not yet signed."]
+    assert NLIJudge(NLI_MODEL).claim_support(claims, [chunk]) == [True, True, True]
