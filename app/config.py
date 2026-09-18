@@ -23,7 +23,7 @@ class Settings(BaseSettings):
     # If empty, a key is derived from jwt_secret (dev only).
     field_encryption_key: str = ""
 
-    # LLM provider: mock | anthropic | ollama
+    # LLM provider: mock | anthropic | ollama | huggingface
     llm_provider: str = "mock"
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-opus-5"
@@ -31,8 +31,24 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3.1"
     llm_max_retries: int = 2
 
+    # Hugging Face models. Each degrades gracefully (with a logged warning) if the library or
+    # model is unavailable: embeddings -> hashing, NER -> regex-only masking, NLI judge -> heuristic.
+    hf_cache_dir: str = ""  # defaults to the huggingface_hub cache
+    embedding_backend: str = "sentence-transformers"  # sentence-transformers | hashing
+    embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
+    phi_ner_model: str = "obi/deid_roberta_i2b2"  # empty disables the NER de-identification pass
+    phi_ner_threshold: float = 0.5
+    nli_model: str = "cross-encoder/nli-deberta-v3-xsmall"
+    nli_entailment_threshold: float = 0.5
+
+    # Hugging Face LLM provider (LLM_PROVIDER=huggingface): serverless Inference API / Inference
+    # Endpoint, or a self-hosted Text Generation Inference server via HF_BASE_URL.
+    hf_model: str = "Qwen/Qwen2.5-7B-Instruct"
+    hf_token: str = ""
+    hf_base_url: str = ""
+
     # RAG
-    embedding_dim: int = 512
+    embedding_dim: int = 512  # hashing backend only
     chunk_size: int = 800
     chunk_overlap: int = 120
     rag_top_k: int = 4
@@ -53,8 +69,8 @@ class Settings(BaseSettings):
     mllp_host: str = "127.0.0.1"
     mllp_port: int = 2575
 
-    # Quality evaluation: heuristic (offline) | llm (uses LLM_PROVIDER as judge)
-    eval_mode: str = "heuristic"
+    # Quality evaluation judge: nli (HF cross-encoder) | heuristic (lexical) | llm (uses LLM_PROVIDER)
+    eval_mode: str = "nli"
     eval_on_generation: bool = True
 
 

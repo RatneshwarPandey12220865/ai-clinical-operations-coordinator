@@ -12,6 +12,12 @@ pypdf>=4.0
 # LLM providers (only the one you configure is imported)
 anthropic>=0.40
 ollama>=0.3
+huggingface_hub>=0.30          # Hugging Face Inference API / TGI provider
+# Hugging Face models: embeddings, clinical de-identification NER, NLI evaluation judge.
+# CPU-only torch keeps images small: pip install torch --index-url https://download.pytorch.org/whl/cpu
+torch>=2.2
+transformers>=4.44
+sentence-transformers>=3.0
 # Optional: offline evaluation of exported datasets with the real ragas library
 # ragas>=0.2
 # PostgreSQL driver
