@@ -1,0 +1,236 @@
+{
+  "resourceType": "Bundle",
+  "type": "collection",
+  "entry": [
+    {
+      "fullUrl": "urn:uuid:pat-1",
+      "resource": {
+        "resourceType": "Patient",
+        "id": "pat-1",
+        "identifier": [
+          {
+            "type": {
+              "coding": [
+                {
+                  "system": "http://terminology.hl7.org/CodeSystem/v2-0203",
+                  "code": "MR"
+                }
+              ]
+            },
+            "value": "MRN-400812"
+          }
+        ],
+        "name": [
+          {
+            "use": "official",
+            "family": "Osei",
+            "given": [
+              "Amara"
+            ]
+          }
+        ],
+        "birthDate": "1990-02-11",
+        "telecom": [
+          {
+            "system": "phone",
+            "value": "(555) 812-7730"
+          },
+          {
+            "system": "email",
+            "value": "amara.osei@example.com"
+          }
+        ],
+        "address": [
+          {
+            "line": [
+              "9 Willow Court"
+            ],
+            "city": "Springfield",
+            "state": "IL"
+          }
+        ],
+        "managingOrganization": {
+          "display": "Cardiology"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Coverage",
+        "id": "cov-1",
+        "status": "active",
+        "beneficiary": {
+          "reference": "urn:uuid:pat-1"
+        },
+        "payor": [
+          {
+            "display": "Aetna"
+          }
+        ],
+        "subscriberId": "AET-771234"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "ServiceRequest",
+        "id": "sr-lab-1",
+        "status": "active",
+        "intent": "order",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://snomed.info/sct",
+                "code": "108252007",
+                "display": "Laboratory procedure"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "TSH"
+        },
+        "subject": {
+          "reference": "urn:uuid:pat-1"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "ServiceRequest",
+        "id": "sr-lab-2",
+        "status": "active",
+        "intent": "order",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://snomed.info/sct",
+                "code": "108252007"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "CBC"
+        },
+        "subject": {
+          "reference": "urn:uuid:pat-1"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "ServiceRequest",
+        "id": "sr-ref-1",
+        "status": "draft",
+        "intent": "order",
+        "category": [
+          {
+            "coding": [
+              {
+                "system": "http://snomed.info/sct",
+                "code": "3457005",
+                "display": "Patient referral"
+              }
+            ]
+          }
+        ],
+        "code": {
+          "text": "Cardiology referral"
+        },
+        "subject": {
+          "reference": "urn:uuid:pat-1"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "Appointment",
+        "id": "appt-1",
+        "status": "booked",
+        "serviceType": [
+          {
+            "text": "Echocardiogram"
+          }
+        ],
+        "specialty": [
+          {
+            "text": "Cardiology"
+          }
+        ],
+        "start": "2026-09-24T14:00:00Z",
+        "end": "2026-09-24T15:00:00Z",
+        "basedOn": [
+          {
+            "reference": "ServiceRequest/sr-lab-1"
+          },
+          {
+            "reference": "ServiceRequest/sr-lab-2"
+          },
+          {
+            "reference": "ServiceRequest/sr-ref-1"
+          }
+        ],
+        "extension": [
+          {
+            "url": "http://clinops.local/fhir/StructureDefinition/preauth-status",
+            "valueCode": "submitted"
+          },
+          {
+            "url": "http://clinops.local/fhir/StructureDefinition/required-form",
+            "valueString": "Echocardiogram consent"
+          }
+        ],
+        "participant": [
+          {
+            "actor": {
+              "reference": "urn:uuid:pat-1"
+            },
+            "status": "accepted"
+          }
+        ]
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "DiagnosticReport",
+        "id": "dr-1",
+        "status": "final",
+        "code": {
+          "text": "CBC"
+        },
+        "basedOn": [
+          {
+            "reference": "ServiceRequest/sr-lab-2"
+          }
+        ],
+        "subject": {
+          "reference": "urn:uuid:pat-1"
+        }
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "DocumentReference",
+        "id": "doc-1",
+        "status": "current",
+        "type": {
+          "text": "referral"
+        },
+        "subject": {
+          "reference": "urn:uuid:pat-1"
+        },
+        "content": [
+          {
+            "attachment": {
+              "contentType": "text/plain",
+              "title": "referral_osei.txt",
+              "data": "UmVmZXJyYWwgbm90ZSBmb3IgQW1hcmEgT3NlaSAoTVJOLTQwMDgxMiksIERPQiAwMi8xMS8xOTkwLgpSZWZlcnJlZCBmb3IgY2FyZGlvbG9neSBldmFsdWF0aW9uIG9mIHBhbHBpdGF0aW9ucy4gSG9sdGVyIG1vbml0b3IgcmVwb3J0IHJlcXVlc3RlZCBmcm9tIHRoZSByZWZlcnJpbmcgY2xpbmljLgpFY2hvY2FyZGlvZ3JhbSBjb25zZW50IGZvcm0gb3V0c3RhbmRpbmcuIENvbnRhY3QgYW1hcmEub3NlaUBleGFtcGxlLmNvbSB3aXRoIHNjaGVkdWxpbmcgcXVlc3Rpb25zLg=="
+            }
+          }
+        ]
+      }
+    }
+  ]
+}
