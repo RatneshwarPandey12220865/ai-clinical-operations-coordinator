@@ -12,9 +12,11 @@ Generation"):
 The *reference* (RAGAS "ground truth") is the human-approved final output from the HITL queue, so
 context_recall and answer_correctness become available once a reviewer approves a task.
 
-Two judges:
-  HeuristicJudge  offline, deterministic, lexical claim support (default; no data leaves the process)
+Judges:
+  NLIJudge        Hugging Face NLI cross-encoder decides whether context entails each claim (default)
+  HeuristicJudge  offline, deterministic, lexical claim support (fallback; no model needed)
   LLMJudge        asks the configured LLM provider for per-claim / per-chunk verdicts (RAGAS' own method)
+All judges run locally except LLMJudge with an external provider; inputs are always de-identified.
 """
 import json
 import re
@@ -127,6 +129,46 @@ class HeuristicJudge:
         vocab = content_words(question + " " + TASK_LEXICON[task_type])
         stems = {w[:6] for w in vocab}
         return [any(w in vocab or w[:6] in stems for w in content_words(c)) for c in claims]
+
+
+class NLIJudge:
+    """Hugging Face NLI cross-encoder: a claim is supported when some context unit entails it.
+
+    Semantic rather than lexical, so paraphrases count as support and topical-but-unsupported
+    statements do not. Answer relevancy still uses the lexical proxy (NLI does not measure on-topic-ness).
+    """
+
+    def __init__(self, model_name: str, threshold: float = 0.5, cache_dir: str | None = None) -> None:
+        from sentence_transformers import CrossEncoder
+
+        self.model = CrossEncoder(model_name, cache_folder=cache_dir, device="cpu")
+        labels = {str(v).lower(): int(k) for k, v in self.model.model.config.id2label.items()}
+        if "entailment" not in labels:
+            raise ValueError(f"{model_name} has no 'entailment' label: {labels}")
+        self.entailment_index = labels["entailment"]
+        self.threshold = threshold
+        self.name = f"nli:{model_name.split('/')[-1]}"
+        self._lexical = HeuristicJudge()
+
+    def _entailment(self, premises: list[str], hypotheses: list[str]) -> list[list[float]]:
+        """Matrix [hypothesis][premise] of entailment probabilities."""
+        if not premises or not hypotheses:
+            return [[] for _ in hypotheses]
+        pairs = [(p, h) for h in hypotheses for p in premises]
+        probs = self.model.predict(pairs, apply_softmax=True, batch_size=32, show_progress_bar=False)
+        flat = [float(row[self.entailment_index]) for row in probs]
+        n = len(premises)
+        return [flat[i * n:(i + 1) * n] for i in range(len(hypotheses))]
+
+    def claim_support(self, claims: list[str], contexts: list[str]) -> list[bool]:
+        return [max(row, default=0.0) >= self.threshold for row in self._entailment(contexts, claims)]
+
+    def chunk_relevance(self, chunks: list[str], claims: list[str]) -> list[bool]:
+        matrix = self._entailment(chunks, claims)
+        return [any(row[j] >= self.threshold for row in matrix) for j in range(len(chunks))]
+
+    def claim_relevance(self, claims: list[str], question: str, task_type: TaskType) -> list[bool]:
+        return self._lexical.claim_relevance(claims, question, task_type)
 
 
 class _Verdict(BaseModel):

@@ -1,12 +1,13 @@
 """Builds evaluation samples from stored AI tasks and persists quality scores."""
 import logging
 import re
+from functools import lru_cache
 
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.database import SessionLocal
-from app.evaluation.ragas_metrics import EvalSample, HeuristicJudge, LLMJudge, evaluate_sample
+from app.evaluation.ragas_metrics import EvalSample, HeuristicJudge, LLMJudge, NLIJudge, evaluate_sample
 from app.llm.orchestrator import TASK_INSTRUCTIONS
 from app.llm.providers import get_provider
 from app.models import AITask, Evaluation, TaskStatus
@@ -38,8 +39,20 @@ def sample_from_task(task: AITask, stage: str) -> EvalSample:
                       contexts=contexts + retrieved, retrieved=retrieved, reference=reference)
 
 
+@lru_cache
+def get_nli_judge() -> NLIJudge | None:
+    s = get_settings()
+    try:
+        return NLIJudge(s.nli_model, s.nli_entailment_threshold, s.hf_cache_dir or None)
+    except Exception as exc:  # noqa: BLE001 - library missing, no network, bad model id
+        log.warning("NLI judge %s unavailable (%s); using the heuristic judge", s.nli_model, exc)
+        return None
+
+
 def _judge(mode: str | None):
     mode = mode or get_settings().eval_mode
+    if mode == "nli":
+        return get_nli_judge() or HeuristicJudge()
     if mode == "llm":
         provider = get_provider()
         if provider.name != "mock":

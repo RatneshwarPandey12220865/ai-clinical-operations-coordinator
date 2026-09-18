@@ -9,6 +9,7 @@ os.environ["LLM_PROVIDER"] = "mock"
 os.environ["SEED_DEMO_DATA"] = "false"
 os.environ["EMBEDDING_BACKEND"] = "hashing"  # fast, deterministic; HF models are tested in test_hf_models.py
 os.environ["PHI_NER_MODEL"] = ""
+os.environ["EVAL_MODE"] = "heuristic"
 os.environ["AUTO_MIGRATE"] = "false"  # tests rebuild tables per test; migrations are tested in test_migrations.py
 
 import pytest  # noqa: E402
