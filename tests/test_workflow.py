@@ -242,3 +242,33 @@ def test_reviewer_added_identifiers_are_masked_and_reidentifiable(client, login)
     assert "555-777-1234" not in masked and f"[PHONE_R{task['id']}_1]" in masked
     revealed = client.get(f"/api/reviews/{task['id']}?reveal=true", headers=dr).json()["final_output"]["body"]
     assert "555-777-1234" in revealed and "Eleanor Whitfield" in revealed
+
+
+def test_huggingface_provider_requests_schema_constrained_json():
+    from types import SimpleNamespace
+
+    from app.llm.providers import HuggingFaceProvider
+
+    calls = []
+
+    class FakeInferenceClient:
+        def chat_completion(self, **kwargs):
+            calls.append(kwargs)
+            body = {"subject": "s", "body": "b", "recipient_role": "coordinator", "action_items": []}
+            message = SimpleNamespace(content="```json\n" + json.dumps(body) + "\n```")
+            return SimpleNamespace(choices=[SimpleNamespace(message=message)])
+
+    out, prompt = generate_structured(HuggingFaceProvider(client=FakeInferenceClient()), TaskType.ADMIN_NOTE, {})
+    assert out.subject == "s" and "TASK:" in prompt
+    fmt = calls[0]["response_format"]
+    assert fmt["type"] == "json_schema" and fmt["json_schema"]["schema"]["title"] == "AdminNoteDraft"
+    assert calls[0]["messages"][0]["role"] == "system"
+
+
+def test_huggingface_provider_builds_real_client_without_network(monkeypatch):
+    from app.config import get_settings
+    from app.llm.providers import HuggingFaceProvider
+
+    monkeypatch.setattr(get_settings(), "hf_base_url", "http://tgi.internal:8080")
+    provider = HuggingFaceProvider()
+    assert not provider.is_external and type(provider.client).__name__ == "InferenceClient"

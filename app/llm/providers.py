@@ -3,6 +3,7 @@
   mock      - deterministic, offline, no data leaves the process (default; used by tests)
   anthropic - Claude via the Messages API; structured output enforced with a forced tool call
   ollama    - self-hosted model (Llama 3, Mistral, ...); JSON-schema constrained decoding
+  huggingface - Hugging Face Inference API/Endpoints or self-hosted TGI; JSON-schema response_format
 
 All providers receive only PHI-masked prompts (see orchestrator).
 """
@@ -91,6 +92,43 @@ class OllamaProvider(LLMProvider):
                                     format=request.schema.model_json_schema(),
                                     options={"temperature": 0})
         return response.message.content
+
+
+class HuggingFaceProvider(LLMProvider):
+    """Hugging Face `InferenceClient`: serverless Inference Providers / Inference Endpoints, or a
+    self-hosted Text Generation Inference (TGI) server when HF_BASE_URL is set.
+
+    Structured output is enforced server-side with a JSON-schema `response_format`
+    (grammar-constrained decoding on TGI) and validated again by the orchestrator.
+    """
+
+    name = "huggingface"
+
+    def __init__(self, client=None) -> None:
+        settings = get_settings()
+        self.model = settings.hf_model
+        # A self-hosted TGI endpoint keeps data inside the network; the hosted API does not.
+        self.is_external = not settings.hf_base_url
+        if client is None:
+            from huggingface_hub import InferenceClient
+
+            client = (InferenceClient(base_url=settings.hf_base_url, token=settings.hf_token or None, timeout=120)
+                      if settings.hf_base_url else
+                      InferenceClient(model=settings.hf_model, token=settings.hf_token or None, timeout=120))
+        self.client = client
+
+    def generate(self, request: LLMRequest, feedback: str | None = None) -> str:
+        messages = [{"role": "system", "content": request.system},
+                    {"role": "user", "content": request.prompt}]
+        if feedback:
+            messages.append({"role": "user", "content": f"Previous output was invalid: {feedback}. Return corrected JSON."})
+        response = self.client.chat_completion(
+            messages=messages, max_tokens=2048, temperature=0.01, seed=0,
+            response_format={"type": "json_schema", "json_schema": {
+                "name": request.schema.__name__, "schema": request.schema.model_json_schema(), "strict": True}},
+        )
+        content = response.choices[0].message.content or ""
+        return re.sub(r"^```(?:json)?\s*|\s*```$", "", content.strip())  # tolerate fenced output
 
 
 class MockProvider(LLMProvider):
@@ -190,4 +228,6 @@ def get_provider(name: str | None = None) -> LLMProvider:
         return AnthropicProvider()
     if name == "ollama":
         return OllamaProvider()
+    if name == "huggingface":
+        return HuggingFaceProvider()
     return MockProvider()
