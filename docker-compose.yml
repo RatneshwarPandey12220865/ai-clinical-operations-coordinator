@@ -1,0 +1,44 @@
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: clinops
+      POSTGRES_PASSWORD: clinops
+      POSTGRES_DB: clinops
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U clinops"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    ports: ["8000:8000"]
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://clinops:clinops@db:5432/clinops
+      OLLAMA_HOST: http://ollama:11434
+    depends_on:
+      db: { condition: service_healthy }
+
+  # HL7 v2 MLLP listener for interface-engine feeds (ADT/SIU/ORU/MDM)
+  mllp:
+    build: .
+    command: ["python", "-m", "scripts.mllp_listener", "--host", "0.0.0.0", "--port", "2575", "--user", "admin", "--no-migrate"]
+    ports: ["2575:2575"]
+    env_file: [.env]
+    environment:
+      DATABASE_URL: postgresql+psycopg2://clinops:clinops@db:5432/clinops
+    depends_on:
+      api: { condition: service_started }
+
+  # Self-hosted LLM: keeps all data inside the network.
+  # docker compose --profile local-llm up -d && docker compose exec ollama ollama pull llama3.1
+  ollama:
+    image: ollama/ollama
+    profiles: [local-llm]
+    volumes: [ollama:/root/.ollama]
+
+volumes:
+  pgdata:
+  ollama:
