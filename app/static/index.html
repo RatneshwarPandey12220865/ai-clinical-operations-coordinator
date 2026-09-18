@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Clinical Ops Coordinator</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <!-- Login -->
+  <section id="login-view" class="login hidden">
+    <form id="login-form" class="card login-card">
+      <div class="brand"><span class="logo">✚</span> Clinical Ops Coordinator</div>
+      <p class="muted">Non-diagnostic administrative assistant. All AI output requires human approval.</p>
+      <label>Username <input name="username" autocomplete="username" required></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary" type="submit">Sign in</button>
+      <p id="login-error" class="error"></p>
+      <details class="demo">
+        <summary>Demo accounts (password <code>Password123!</code>)</summary>
+        <ul>
+          <li><code>coord.rivera</code> — Coordinator, Cardiology</li>
+          <li><code>dr.patel</code> — Clinician, Cardiology</li>
+          <li><code>coord.nguyen</code> / <code>dr.okafor</code> — Oncology</li>
+          <li><code>auditor</code> — Compliance (masked view)</li>
+          <li><code>admin</code> — All departments</li>
+        </ul>
+      </details>
+    </form>
+  </section>
+
+  <!-- App shell -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="brand"><span class="logo">✚</span> Clinical Ops Coordinator</div>
+      <nav id="nav"></nav>
+      <div class="whoami"><span id="whoami"></span> <button class="btn ghost" id="logout">Sign out</button></div>
+    </header>
+    <main id="main"></main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>
