@@ -229,3 +229,16 @@ def test_stale_embeddings_are_reindexed(client, db):
     db.refresh(chunk)
     assert chunk.embedding_model == "hashing-512" and len(chunk.embedding) == 512
     assert reindex_stale_chunks(db) == 0
+
+
+def test_reviewer_added_identifiers_are_masked_and_reidentifiable(client, login):
+    h, dr = login("coord.rivera"), login("dr.patel")
+    task = _submit(client, h, "admin_note", _whitfield(client, h))
+    edited = client.get(f"/api/reviews/{task['id']}?reveal=true", headers=dr).json()["ai_output"]
+    edited["body"] += "\nCall the daughter on 555-777-1234 to confirm transport."
+    client.post(f"/api/reviews/{task['id']}/decision", headers=dr, json={"action": "modify", "modified_output": edited})
+
+    masked = client.get(f"/api/reviews/{task['id']}", headers=login("auditor")).json()["final_output"]["body"]
+    assert "555-777-1234" not in masked and f"[PHONE_R{task['id']}_1]" in masked
+    revealed = client.get(f"/api/reviews/{task['id']}?reveal=true", headers=dr).json()["final_output"]["body"]
+    assert "555-777-1234" in revealed and "Eleanor Whitfield" in revealed

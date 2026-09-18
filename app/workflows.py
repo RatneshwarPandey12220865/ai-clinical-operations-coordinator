@@ -138,6 +138,17 @@ def run_task(task_id: int) -> None:
         db.close()
 
 
+def mask_values(value, masker: PHIMasker):
+    """Mask every string inside a JSON-like structure (keys and enum-like values are left intact)."""
+    if isinstance(value, str):
+        return masker.mask(value)
+    if isinstance(value, list):
+        return [mask_values(v, masker) for v in value]
+    if isinstance(value, dict):
+        return {k: mask_values(v, masker) for k, v in value.items()}
+    return value
+
+
 def similarity(a: dict, b: dict) -> float:
     return round(difflib.SequenceMatcher(None, json.dumps(a, sort_keys=True),
                                          json.dumps(b, sort_keys=True)).ratio(), 4)
@@ -161,16 +172,19 @@ def decide(db: Session, task: AITask, reviewer: User, action: str,
                 raise HTTPException(422, "modified_output is required for 'modify'")
             # Reviewers edit the re-identified text; re-mask before storing so the
             # stored output stays de-identified and comparable with the AI draft.
+            # New tokens get a per-task review namespace so they cannot collide with tokens
+            # already in the task's map, and are persisted so they can be re-identified later.
             patient = db.get(Patient, task.patient_id)
-            masker = PHIMasker.for_patient(patient)
+            masker = PHIMasker.for_patient(patient, namespace=f"R{task.id}")
             for token, value in (task.phi_map or {}).items():
                 if token not in masker.mapping:
                     masker.add_known(token.strip("[]"), value)
-            remasked = json.loads(masker.mask(json.dumps(modified_output)))
+            remasked = mask_values(modified_output, masker)
             try:
                 final = SCHEMAS[task.task_type].model_validate(remasked).model_dump()
             except Exception as exc:  # noqa: BLE001
                 raise HTTPException(422, f"modified_output does not match schema: {exc}") from exc
+            task.phi_map = {**(task.phi_map or {}), **masker.mapping}
         task.final_output = final
         task.edit_similarity = similarity(task.ai_output, final)
         task.was_modified = task.edit_similarity < 1.0
