@@ -72,3 +72,11 @@ def test_admin_can_create_user(client, login):
         "role": "coordinator", "department_id": 1})
     assert r.status_code == 201
     assert client.post("/api/auth/token", data={"username": "coord.new", "password": "S3curePass!"}).status_code == 200
+
+
+def test_health_reports_active_ml_components(client):
+    from app.ml_status import warm_up
+
+    warm_up()
+    models = client.get("/api/health").json()["models"]
+    assert models == {"embedding": "hashing-512", "phi_ner": "disabled", "eval_judge": "heuristic"}

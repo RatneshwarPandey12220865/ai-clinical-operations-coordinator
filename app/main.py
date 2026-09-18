@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import get_settings
 from app.database import SessionLocal, init_db
+from app.ml_status import STATUS, start_warm_up
 from app.rag.embeddings import get_embedder
 from app.rag.store import reindex_stale_chunks
 from app.routers import auth, documents, evaluations, integrations, ops, patients, tasks
@@ -28,6 +29,7 @@ async def lifespan(_: FastAPI):
     with SessionLocal() as db:
         if n := reindex_stale_chunks(db):
             logging.getLogger(__name__).info("Re-embedded %d chunks with %s", n, get_embedder().name)
+    start_warm_up()
     yield
 
 
@@ -58,7 +60,7 @@ async def security_headers(request, call_next):
 
 @app.get("/api/health", tags=["system"])
 def health():
-    return {"status": "ok", "llm_provider": settings.llm_provider}
+    return {"status": "ok", "llm_provider": settings.llm_provider, "models": dict(STATUS)}
 
 
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
