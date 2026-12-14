@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    name: Offline test suite
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      # The default suite runs on the mock LLM, hashing embeddings and the heuristic judge,
+      # so the heavy model stack (torch / transformers / sentence-transformers) isn't needed.
+      # The real-model tests are opt-in: pytest -m hf.
+      - name: Install dependencies (without the ML model stack)
+        run: |
+          grep -vE '^(torch|transformers|sentence-transformers)' requirements.txt > /tmp/requirements-ci.txt
+          pip install -r /tmp/requirements-ci.txt
+      - run: python -m pytest -q
