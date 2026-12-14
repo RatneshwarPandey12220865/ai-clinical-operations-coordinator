@@ -20,6 +20,15 @@ from app.main import app  # noqa: E402
 from app.seed import DEMO_PASSWORD, seed  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _reset_login_guard():
+    from app.login_guard import get_login_guard
+
+    get_login_guard().reset()
+    yield
+    get_login_guard().reset()
+
+
 @pytest.fixture()
 def db():
     Base.metadata.drop_all(bind=engine)

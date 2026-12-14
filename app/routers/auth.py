@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.audit import log_event
 from app.database import get_db
+from app.login_guard import get_login_guard
 from app.models import Department, User
 from app.rbac import ROLE_PERMISSIONS, Permission, get_current_user, require
 from app.schemas import DepartmentOut, MeOut, Token, UserCreate, UserOut
@@ -14,11 +15,20 @@ router = APIRouter(prefix="/api", tags=["auth & users"])
 
 @router.post("/auth/token", response_model=Token)
 def login(request: Request, form: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    guard = get_login_guard()
+    if wait := guard.retry_after(form.username):
+        # Checked before the password so a locked account can't be used as a password oracle.
+        log_event(db, None, "login", "user", None, outcome="locked", request=request, username=form.username)
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS,
+                            "Too many failed sign-in attempts. Try again later.",
+                            headers={"Retry-After": str(wait)})
     user = db.query(User).filter(User.username == form.username).first()
     if not user or not user.is_active or not verify_password(form.password, user.hashed_password):
+        guard.record_failure(form.username)
         log_event(db, None, "login", "user", None, outcome="failure", request=request, username=form.username)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect username or password",
                             headers={"WWW-Authenticate": "Bearer"})
+    guard.record_success(form.username)
     log_event(db, user, "login", "user", user.id, request=request)
     return Token(access_token=create_access_token(user.username, user.role.value, user.department_id),
                  role=user.role, username=user.username)

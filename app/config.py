@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     jwt_secret: str = "change-me-in-production-use-a-long-random-string"
     jwt_algorithm: str = "HS256"
     access_token_minutes: int = 60
+    # Login brute-force protection: lock a username for the window after this many failures (0 disables)
+    login_max_failures: int = 5
+    login_window_seconds: int = 900
 
     # Field-level encryption key (Fernet, urlsafe base64 32 bytes).
     # Generate: python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
