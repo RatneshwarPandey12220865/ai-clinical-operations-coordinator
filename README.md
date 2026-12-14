@@ -1,17 +1,52 @@
-# AI Clinical Operations Coordinator
+<div align="center">
 
-A **non-diagnostic** assistant for healthcare administrative work: summarising documentation, detecting missing
-pre-visit information, and drafting admin notes. It enforces role-based access, de-identifies PHI before any
-LLM call, and keeps every AI output in a **human approval queue** until someone signs off.
+# 🏥 AI Clinical Operations Coordinator
 
-## Quick start
+### A non-diagnostic AI assistant for hospital admin work that never sends patient identifiers to an LLM and never acts without a human sign-off
+
+**PHI de-identification · RBAC with department scoping · human-in-the-loop review · hash-chained audit trail · FHIR R4 + HL7 v2 · RAGAS-style quality scoring**
+
+[![CI](https://github.com/RatneshwarPandey12220865/ai-clinical-operations-coordinator/actions/workflows/ci.yml/badge.svg)](https://github.com/RatneshwarPandey12220865/ai-clinical-operations-coordinator/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/Python-3.11+-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy_2-Alembic-D71F00)
+![Hugging Face](https://img.shields.io/badge/Hugging_Face-3_local_models-FFD21E?logo=huggingface&logoColor=black)
+![LLM](https://img.shields.io/badge/LLM-Claude_%7C_Ollama_%7C_HF_TGI_%7C_mock-8A2BE2)
+![FHIR](https://img.shields.io/badge/FHIR_R4-HL7_v2-E34F26)
+![Tests](https://img.shields.io/badge/tests-74_offline-2EA44F)
+
+[Highlights](#-highlights) · [Quick start](#-quick-start) · [Architecture](#-architecture) · [Security model](#-security-model) · [Reference](#-reference)
+
+</div>
+
+---
+
+> **The problem.** Care coordinators lose hours chasing missing pre-auths, labs and referrals, and summarising documents. LLMs can help, but a hospital can't paste patient records into a chatbot, and it can't let a model write anything into a chart unreviewed.
+>
+> **The approach.** Mask identifiers *before* any model sees the text, block the call if anything slips through, keep every AI output in a review queue until a clinician approves it, and record every access in a tamper-evident log. The assistant summarises and flags gaps; it never diagnoses.
+
+## ✨ Highlights
+
+| | |
+|---|---|
+| 🛡️ **PHI never reaches the LLM** | Three masking passes (the patient's own identifiers, Safe Harbor regexes, then a clinical de-identification NER model). A **leak detector blocks the call** if a direct identifier survives. |
+| 👩‍⚕️ **Human-in-the-loop by design** | Every draft waits in `PENDING_REVIEW`. **Separation of duties**: the person who asked can't approve. Edits are re-validated, re-masked and scored against the AI draft. |
+| 🔐 **RBAC + department scoping** | Four roles, permission checks on every route, and out-of-department records return `404` so their existence doesn't leak. |
+| 🔗 **Tamper-evident audit** | Logins, views, PHI reveals, AI runs and decisions go into a SHA-256 hash chain; `GET /api/audit/verify` finds edited, deleted or reordered rows. |
+| 🚫 **Login lockout** | After 5 failed sign-ins a username gets `429` + `Retry-After` for 15 minutes, even with the right password. Lockouts are audited (HIPAA log-in monitoring). |
+| 🤗 **Local Hugging Face models** | Embeddings, de-identification NER and an NLI quality judge all run on CPU, so no patient data leaves the machine. Each falls back gracefully if unavailable. |
+| 🔌 **Speaks hospital** | FHIR R4 import/sync/export and HL7 v2 (ADT, SIU, ORU, MDM) over REST or MLLP, with the same scoping, masking and audit as the API. |
+| 📊 **Measured quality** | RAGAS-style faithfulness, relevancy, context precision/recall and correctness, re-scored against the human-approved answer. |
+| 🧪 **Runs with no API key** | A deterministic `mock` LLM means the whole system and 74 tests run offline. |
+
+## 🚀 Quick start
 
 ```bash
 pip install -r requirements.txt
 python -m uvicorn app.main:app --port 8765
 ```
 
-Open http://localhost:8765. Demo data is seeded on first start. Every demo account uses the password `Password123!`:
+Open **http://localhost:8765**. Demo data is seeded on first start; every account's password is `Password123!`.
 
 | User | Role | Scope |
 |---|---|---|
@@ -20,57 +55,54 @@ Open http://localhost:8765. Demo data is seeded on first start. Every demo accou
 | `auditor` | Compliance auditor | All departments, masked data only |
 | `admin` | Administrator | Everything |
 
-The first start downloads three Hugging Face models (~0.9 GB, see below). Run `python -m scripts.download_models`
-to fetch them ahead of time.
+The first start downloads three Hugging Face models (~0.9 GB); run `python -m scripts.download_models` to fetch them ahead of time. API docs at `/docs`, health and active models at `/api/health`, reset with `python -m scripts.reset_demo`.
 
-API docs: http://localhost:8765/docs · Health and active models: http://localhost:8765/api/health ·
-Tests: `python -m pytest` (fast, offline) and `python -m pytest -m hf` (real models) ·
-Reset the demo data: `python -m scripts.reset_demo`
+<details open>
+<summary><b>🎬 5-minute demo script</b></summary>
 
-**Demo flow:** sign in as `coord.rivera` → **Bottlenecks** → *Scan & queue*, or open a patient and run an AI task →
-sign out → sign in as `dr.patel` → **Review queue** → approve, edit or reject, and check the quality scores on the
-task → **Quality & feedback** → sign in as `auditor` → **Audit trail**. To try the integrations, sign in as
-`coord.rivera` → **Integrations** → process the sample HL7 message, or paste `samples/fhir_bundle_cardiology.json`.
+1. Sign in as **`coord.rivera`** → **Bottlenecks** → *Scan & queue* (or open a patient and run an AI task).
+2. Sign out, sign in as **`dr.patel`** → **Review queue** → approve, edit or reject; note the quality scores on the task.
+3. Open **Quality & feedback** to see acceptance and edit rates per task type.
+4. Sign in as **`auditor`** → **Audit trail**: everything above is there, with identifiers masked, and the chain verifies.
+5. Integrations: as `coord.rivera` → **Integrations** → process a sample HL7 message, or paste `samples/fhir_bundle_cardiology.json`.
 
-## Architecture
+</details>
 
+## 📐 Architecture
+
+```mermaid
+flowchart TB
+    UI["Browser portal<br/>(app/static)"] -->|JWT| API["FastAPI<br/>RBAC dependency on every route"]
+    EHR["EHR / interface engine"] -->|FHIR R4 · HL7 v2 · MLLP| API
+
+    API --> AUTH["Authorization & audit<br/>rbac.py · audit.py (hash chain)<br/>crypto.py (field encryption)<br/>login_guard.py"]
+    API --> DATA["Data & RAG<br/>rag/parser.py · phi.py<br/>rag/store.py (scoped retrieval)"]
+    API --> AI["AI workflows<br/>rules.py · llm/orchestrator.py<br/>llm/providers.py"]
+
+    DATA --> DB[("PostgreSQL / SQLite")]
+    AI --> PHI{"De-identify +<br/>leak check"}
+    PHI -- clean --> LLM["Claude · Ollama · HF TGI · mock"]
+    PHI -- identifier found --> BLOCK["Call blocked"]
+    LLM --> GUARD["Guardrails<br/>diagnostic language, invented placeholders"]
+    GUARD --> HITL["Review queue<br/>QUEUED → RUNNING → PENDING_REVIEW → APPROVED / REJECTED"]
+    HITL --> EVAL["Quality scoring<br/>NLI judge · RAGAS metrics"]
 ```
-Browser portal (app/static)  ──►  FastAPI  (JWT OAuth2 + RBAC dependency on every route)
-                                      │
-     ┌────────────────────────────────┼─────────────────────────────────┐
-     ▼                                ▼                                 ▼
-Authorization & audit            Data / RAG                     AI workflows
- rbac.py   roles→permissions      rag/parser.py   PDF/text        rules.py        bottleneck engine
-           + department scope     phi.py          de-identify     llm/orchestrator prompts, schema
- audit.py  hash-chained log       rag/store.py    chunk+embed      llm/providers   mock | Claude | Ollama
- crypto.py field-level encryption  PostgreSQL/SQLite               workflows.py    task lifecycle
-                                      │                                 │
-                                      └──────────────┬──────────────────┘
-                                                     ▼
-                              HITL queue: QUEUED → RUNNING → PENDING_REVIEW → APPROVED / REJECTED
-```
 
-### How a request flows
-1. **AuthN/AuthZ:** the JWT identifies the user. `require(Permission.X)` checks the role, and
-   `get_authorized_patient` checks department scope. An out-of-scope record returns 404, so its existence isn't
-   leaked. Denied attempts are audited.
-2. **Context:** the rules engine computes findings. Retrieval is **pre-filtered by department and patient** before
-   the similarity search runs.
-3. **De-identification:** the patient's own identifiers (name, MRN, DOB, phone, email, address, member ID) and
-   regex-detected Safe Harbor classes (SSN, phones, emails, dates, ZIPs, titled names, addresses) are replaced with
-   tokens like `[PATIENT_NAME]` or `[PHONE_D3_1]`. A **leak detector blocks the LLM call** if any direct identifier
-   survives.
-4. **Generation:** the prompt requires schema-conformant JSON (a forced tool call for Claude, a JSON-schema
-   `format` for Ollama). Invalid output is retried with the validation error fed back.
-5. **Guardrails:** outputs are scanned for diagnostic or treatment language and for invented placeholders. Flags
-   are shown to the reviewer; they are not silently fixed.
-6. **HITL:** the task waits in `PENDING_REVIEW`. Reviewers with `phi:view` see identifiers re-inserted. Auditors
-   see the masked version. **Separation of duties:** a requester cannot approve their own task. Edits are
-   validated against the schema, re-masked, and scored for similarity to the AI draft (the feedback loop).
-7. **Audit:** logins, views, PHI reveals, AI runs and decisions are appended to a SHA-256 hash chain.
-   `GET /api/audit/verify` detects edited, deleted or reordered rows.
+<details>
+<summary><b>🔍 How one AI request flows</b></summary>
 
-### Roles
+1. **AuthN/AuthZ:** the JWT identifies the user, `require(Permission.X)` checks the role and `get_authorized_patient` checks department scope. Out-of-scope records return 404; denied attempts are audited.
+2. **Context:** the rules engine computes findings, and retrieval is **pre-filtered by department and patient** before the similarity search runs.
+3. **De-identification:** the patient's identifiers (name, MRN, DOB, phone, email, address, member ID) and regex-detected Safe Harbor classes become tokens such as `[PATIENT_NAME]` or `[PHONE_D3_1]`; the NER model catches free-text names, relatives, places and dates. A **leak detector blocks the LLM call** if any direct identifier survives.
+4. **Generation:** the prompt requires schema-conformant JSON (a forced tool call for Claude, a JSON-schema `format` for Ollama, grammar-constrained decoding for TGI). Invalid output is retried with the validation error.
+5. **Guardrails:** outputs are scanned for diagnostic or treatment language and invented placeholders. Flags are shown to the reviewer, not silently fixed.
+6. **HITL:** reviewers with `phi:view` see identifiers re-inserted; auditors see the masked version. A requester can't approve their own task. Edits are validated, re-masked and scored for similarity to the draft.
+7. **Audit:** every step is appended to the SHA-256 chain.
+
+</details>
+
+## 🔐 Security model
+
 | Permission | admin | clinician | coordinator | auditor |
 |---|:-:|:-:|:-:|:-:|
 | read patients / view PHI | ✓ | ✓ | ✓ | |
@@ -80,7 +112,21 @@ Authorization & audit            Data / RAG                     AI workflows
 | review queue & metrics (read) | ✓ | ✓ | queue only | ✓ (masked) |
 | audit log, manage users | ✓ | | | audit only |
 
-## Configuration (`.env`, see `.env.example`)
+Plus: field-level encryption for identifiers (with blind indexes for lookup), login lockout with `Retry-After`, separation of duties, and masked-by-default document views (`?reveal=true` is permission-checked and audited).
+
+## ✅ Tests
+
+```bash
+python -m pytest          # 74 fast offline tests: mock LLM, hashing embeddings, heuristic judge
+python -m pytest -m hf    # opt-in: loads the real Hugging Face models
+```
+
+Covered: PHI masking and leak blocking, RBAC and department scoping, separation of duties, the audit chain, login lockout, the HITL workflow, FHIR/HL7 mapping and ACKs, evaluation metrics, and Alembic migrations (schema matches the models, reversible, legacy upgrade path). GitHub Actions runs the offline suite on every push.
+
+## 📚 Reference
+
+<details>
+<summary><b>⚙️ Configuration (<code>.env</code>, see <code>.env.example</code>)</b></summary>
 
 | Variable | Default | Notes |
 |---|---|---|
@@ -95,19 +141,24 @@ Authorization & audit            Data / RAG                     AI workflows
 | `AUTO_MIGRATE` | `true` | Run `alembic upgrade head` on startup |
 | `FHIR_BASE_URL`, `FHIR_BEARER_TOKEN` | empty | FHIR R4 server for `/fhir/sync` |
 | `FHIR_MRN_SYSTEM` | empty | `identifier.system` holding the MRN (empty = identifier typed `MR`) |
-| `EVAL_MODE` | `heuristic` | `llm` uses `LLM_PROVIDER` as the RAGAS judge |
+| `EVAL_MODE` | `nli` | `heuristic` (offline, lexical) or `llm` (uses `LLM_PROVIDER` as the RAGAS judge) |
+| `LOGIN_MAX_FAILURES` / `LOGIN_WINDOW_SECONDS` | `5` / `900` | Lock a username after this many failed sign-ins; `0` disables |
 | `ALLOW_SELF_APPROVAL` | `false` | Separation-of-duties switch |
 
 The `mock` provider is deterministic and offline, so the whole system runs and the tests pass with no API key.
 
-### Docker (PostgreSQL + optional local LLM)
+#### Docker (PostgreSQL + optional local LLM)
 ```bash
 cp .env.example .env
 docker compose up --build                       # API + Postgres
 docker compose --profile local-llm up -d        # + Ollama; then: docker compose exec ollama ollama pull llama3.1
 ```
 
-## Endpoints
+</details>
+
+<details>
+<summary><b>📡 Endpoints</b></summary>
+
 | Method & path | Purpose |
 |---|---|
 | `POST /api/auth/token`, `GET /api/auth/me` | Login, current user and permissions |
@@ -126,7 +177,10 @@ docker compose --profile local-llm up -d        # + Ollama; then: docker compose
 | `POST /api/evaluations/run` | Re-score tasks (e.g. after changing prompts) |
 | `GET /api/evaluations/dataset` | De-identified JSONL (question / answer / contexts / ground_truth) |
 
-## Hugging Face models
+</details>
+
+<details>
+<summary><b>🤗 Hugging Face models</b></summary>
 
 All three models run locally on CPU, so no patient data leaves the machine. Each one falls back to the non-ML path,
 with a logged warning, if it can't be loaded. `/api/health` reports what's actually active.
@@ -142,7 +196,10 @@ An optional fourth piece is `LLM_PROVIDER=huggingface`. It calls `huggingface_hu
 [Text Generation Inference](https://huggingface.co/docs/text-generation-inference) server to keep generation in
 your network. Prompts are always de-identified first.
 
-## Database migrations (Alembic)
+</details>
+
+<details>
+<summary><b>🗄️ Database migrations (Alembic)</b></summary>
 
 The schema is managed by Alembic (`migrations/`). The app runs `upgrade head` on startup (`AUTO_MIGRATE=true`).
 A database created before migrations existed is detected, stamped at the baseline `0001`, and upgraded, so no data
@@ -158,7 +215,10 @@ Encrypted columns are autogenerated as `Text`, their storage type. With `AUTO_MI
 deploy step instead. `tests/test_migrations.py` checks that `upgrade head` matches the ORM models exactly, that
 migrations are reversible, and that the legacy upgrade path works.
 
-## FHIR R4 and HL7 v2 connector
+</details>
+
+<details>
+<summary><b>🔌 FHIR R4 and HL7 v2 connector</b></summary>
 
 Every inbound record goes through the same department scoping, PHI masking and audit as the REST API. A coordinator
 account can only create or update records in its own department. Imports are idempotent: patients are keyed by MRN,
@@ -194,7 +254,10 @@ Pre-visit requirements travel in a site-specific segment:
 Interface engines connect over MLLP with `python -m scripts.mllp_listener --port 2575 --user <service account>`
 (also a `mllp` service in docker-compose). Sample messages are in `samples/hl7/` and a sample bundle in `samples/`.
 
-## Quality scoring (RAGAS metrics)
+</details>
+
+<details>
+<summary><b>📊 Quality scoring (RAGAS metrics)</b></summary>
 
 Every AI draft is scored at generation. It's scored again after approval, using the **human-approved output as
 ground truth**, which is the point of the HITL feedback loop. Scores appear on each task in the review queue and,
@@ -226,7 +289,9 @@ All scoring runs on de-identified text. To use the actual `ragas` library, expor
 (`/api/evaluations/dataset`, or the button in the UI). It's JSONL with `question`, `answer`, `contexts` and
 `ground_truth`, the column layout ragas expects.
 
-## Production gaps (deliberately out of scope)
+</details>
+
+## 🚧 Production gaps (deliberately out of scope)
 - **Vector store:** `LocalVectorStore` keeps embeddings in the relational DB and scans them in Python, which is
   fine for thousands of chunks. For scale, swap in pgvector or Qdrant; both only need `add` and `search`.
 - **Queue:** tasks use FastAPI `BackgroundTasks`. Replace `workflows.dispatch` with Celery or RQ to scale out.
@@ -234,6 +299,17 @@ All scoring runs on de-identified text. To use the actual `ragas` library, expor
   recall on your own documents before relying on them, and keep external LLM vendors under a BAA.
 - **Integrations:** the FHIR connector pulls on demand; FHIR Subscriptions (push) and SMART Backend Services auth
   are next. HL7 coverage is limited to the message types listed above.
+- **Login lockout state** lives in the API process. With several replicas, move it to Redis or the database.
 - **SSO/OIDC and audit log rotation/archival** are the natural next steps.
 - This is a reference implementation. A HIPAA deployment also needs a BAA with any external LLM vendor,
   infrastructure hardening, and a compliance review.
+
+---
+
+<div align="center">
+
+Built by **[Ratneshwar Pandey](https://github.com/RatneshwarPandey12220865)** · [Portfolio](https://ratneshwarpandey12220865.github.io/) · [LinkedIn](https://www.linkedin.com/in/ratneshwar-pandey-a91bb5244)
+
+<sub>A reference implementation, not a certified medical device or de-identification method. See the production gaps above.</sub>
+
+</div>
